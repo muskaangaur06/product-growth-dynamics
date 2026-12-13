@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product Growth Dynamics</title>
+<meta name="description" content="Product Growth Dynamics: interactive dashboard of Google Play Store adoption, ratings, pricing and user sentiment.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='8' width='3' height='7' fill='%236BADEC'/%3E%3Crect x='6' y='4' width='3' height='11' fill='%23476E91'/%3E%3Crect x='11' y='1' width='3' height='14' fill='%236BADEC'/%3E%3C/svg%3E">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:'Segoe UI',SegoeUI,'Helvetica Neue',Arial,sans-serif;color:#fff}
+  #stage{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+  #page{position:relative;overflow:hidden;background-repeat:no-repeat;background-color:#000}
+  .vis{position:absolute;display:flex;flex-direction:column;box-sizing:border-box}
+  .vis .t{font-family:DIN,'D-DIN','Segoe UI',sans-serif;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 .4em;flex:none}
+  .vis .c{flex:1;min-height:0}
+  .card{align-items:center;justify-content:center;text-align:center}
+  .card .v{font-family:DIN,'D-DIN','Segoe UI',sans-serif;color:#E6E6E6;line-height:1.05}
+  .card .t{color:#cfd8e3}
+  .slicer label{display:block;color:#fff;font-family:DIN,'Segoe UI',sans-serif;margin:0 0 .3em .1em}
+  .slicer select,.slicer input{width:100%;box-sizing:border-box;background:rgba(10,24,40,.85);color:#fff;border:1px solid #476E91;border-radius:4px;padding:.25em .45em;font-family:inherit;outline:none}
+  .slicer select option{background:#0b1a2b}
+  .nav{display:flex;flex-direction:row;gap:4%;align-items:center;justify-content:space-between}
+  .nav button{flex:1;height:100%;border:none;cursor:pointer;color:#fff;background:transparent;font-family:'Segoe UI',sans-serif;border-radius:999px;transition:background .15s}
+  .nav button:hover{font-weight:700}
+  .nav button.on{background:rgba(107,173,236,.66)}
+  .tb{color:#999;font-family:'Segoe UI',sans-serif;display:flex;align-items:center;justify-content:center;pointer-events:none}
+  .matrix{overflow-y:auto;overflow-x:hidden;scrollbar-color:#476E91 transparent;scrollbar-width:thin}
+  .matrix table{border-collapse:collapse;width:100%;color:#F3F2F1}
+  .matrix th,.matrix td{padding:.3em .6em;white-space:nowrap;text-align:right;border-bottom:1px solid rgba(255,255,255,.06)}
+  .matrix th{position:sticky;top:0;background:#0B375A;font-weight:600}
+  .matrix th:first-child,.matrix td:first-child{text-align:left}
+  .matrix tbody tr:nth-child(even){background:rgba(26,69,114,.35)}
+  .matrix tfoot td{position:sticky;bottom:0;background:#1A4572;font-weight:700}
+</style>
+</head>
+<body>
+<div id="stage"><div id="page"></div></div>
+<script src="echarts.min.js"></script>
+<script src="data.js"></script>
+<script>
+(function(){
+const D = window.PGD;
+const W = 1280, H = 720;
+const BLUE = '#6BADEC', NAVY = '#476E91', CREAM = '#E7E0AB';
+const THEME = ['#118DFF','#E66C37','#6B007B','#E044A7','#744EC2','#D9B300','#D64550','#197278','#1AAB40','#15C6F4','#4092FF','#FFA058'];
+const SENT = ['Positive','Negative','Neutral'];
+const SENT_COL = [BLUE, NAVY, '#A9C7E8'];
+const AXIS = '#C8D3DF', GRID = 'rgba(255,255,255,0.08)';
+const R = D.rows.map(r => ({a:r[0], c:r[1], rt:r[2], rv:r[3], sz:r[4], ins:r[5], ty:r[6], cr:r[7], yr:r[8],
+                            bin: r[4]==null ? null : Math.min(9, Math.floor(r[4]/10))}));
+const SE = D.sent;
+const binLabel = b => (b*10) + '-' + (b*10+10) + ' MB';
+const pretty = s => s.replace(/_/g,' ');
+
+const PAGES = [
+  {name:'Overview', bg:'bg/overview.png'},
+  {name:'Segments', bg:'bg/segments.png'},
+  {name:'Behavior', bg:'bg/behavior.png'}
+];
+const state = {page:Math.max(0, PAGES.findIndex(p => '#'+p.name.toLowerCase() === location.hash.toLowerCase())), cat:null, app:null, sel:[null,null,null]};
+let S = 1, charts = [];
+
+// ---------- formatting ----------
+function fmt(n, d){
+  if (n == null || isNaN(n)) return '(Blank)';
+  d = d == null ? 2 : d;
+  const a = Math.abs(n);
+  if (a >= 1e9) return (n/1e9).toFixed(d) + 'bn';
+  if (a >= 1e6) return (n/1e6).toFixed(d) + 'M';
+  if (a >= 1e3) return (n/1e3).toFixed(d) + 'K';
+  return (+n.toFixed(d)).toString();
+}
+function fa(v){ if (v===0) return '0'; const a=Math.abs(v); const u = a>=1e9?1e9:a>=1e6?1e6:a>=1e3?1e3:1; const x=v/u; const sfx = u===1e9?'bn':u===1e6?'M':u===1e3?'K':''; return (Number.isInteger(+x.toFixed(2))?(+x).toFixed(0):(+x.toFixed(1)).toString())+sfx; }
+const avg = (arr, f) => { let s=0,n=0; for (const x of arr){ const v=f(x); if (v!=null){s+=v;n++;} } return n ? s/n : null; };
+const sum = (arr, f) => { let s=0; for (const x of arr){ const v=f(x); if (v!=null) s+=v; } return s; };
+function group(arr, key){ const m = new Map(); for (const x of arr){ const k=key(x); if (k==null) continue; if(!m.has(k)) m.set(k,[]); m.get(k).push(x);} return m; }
+
+// ---------- filtering (slicers + cross-filter) ----------
+function matches(r, sel){
+  switch(sel.f){
+    case 'cat':  return r.c === sel.v;
+    case 'type': return r.ty === sel.v;
+    case 'cr':   return r.cr === sel.v;
+    case 'bin':  return r.bin === sel.v;
+    case 'yr':   return r.yr === sel.v;
+    case 'app':  return r.a === sel.v;
+    case 'sent': { const s = SE[r.a]; return !!s && s[sel.v] > 0; }
+  }
+  return true;
+}
+function rows(visKey){
+  const p = state.page, sel = state.sel[p];
+  return R.filter(r => {
+    if (p === 0){
+      if (state.cat != null && r.c !== state.cat) return false;
+      if (state.app != null && r.a !== state.app) return false;
+    }
+    if (sel && sel.src !== visKey && !matches(r, sel)) return false;
+    return true;
+  });
+}
+function uniqApps(rs){ return [...new Set(rs.map(r => r.a))]; }
+function dim(visKey, f, v){ const s = state.sel[state.page]; return s && s.src === visKey && !(s.f === f && s.v === v) ? 0.3 : 1; }
+function toggle(visKey, f, v){
+  const p = state.page, s = state.sel[p];
+  state.sel[p] = (s && s.src === visKey && s.f === f && s.v === v) ? null : {src:visKey, f, v};
+  render();
+}
+
+// ---------- echarts base styling ----------
+function fs(n){ return Math.round(n*S*10)/10; }
+function tip(){ return {backgroundColor:'rgba(16,28,44,0.96)', borderColor:'#476E91', textStyle:{color:'#fff', fontSize:fs(11)}, confine:true}; }
+function axisStyle(extra){
+  return Object.assign({axisLine:{lineStyle:{color:'rgba(255,255,255,0.25)'}}, axisTick:{show:false},
+    axisLabel:{color:AXIS, fontSize:fs(10)}, splitLine:{lineStyle:{color:GRID}},
+    nameTextStyle:{color:AXIS, fontSize:fs(10)}}, extra||{});
+}
+function grid(l,r,t,b){ return {left:fs(l), right:fs(r), top:fs(t), bottom:fs(b), containLabel:true}; }
+
+// ---------- layout helpers ----------
+const page = document.getElementById('page');
+function box(x,y,w,h,cls){
+  const d = document.createElement('div');
+  d.className = 'vis' + (cls ? ' '+cls : '');
+  d.style.left = x*S+'px'; d.style.top = y*S+'px'; d.style.width = w*S+'px'; d.style.height = h*S+'px';
+  page.appendChild(d); return d;
+}
+function chartVis(x,y,w,h,title,option,onClick){
+  const d = box(x,y,w,h);
+  if (title){ const t = document.createElement('div'); t.className='t'; t.textContent=title; t.style.fontSize=fs(13)+'px'; t.style.padding=fs(4)+'px '+fs(6)+'px 0'; d.appendChild(t); }
+  const c = document.createElement('div'); c.className='c'; d.appendChild(c);
+  const ch = echarts.init(c, null, {renderer:'canvas'});
+  option.backgroundColor = 'transparent';
+  option.textStyle = {fontFamily:"'Segoe UI', sans-serif"};
+  option.animationDuration = 400;
+  ch.setOption(option);
+  if (onClick) ch.on('click', onClick);
+  charts.push(ch); return ch;
+}
+function card(x,y,w,h,title,value){
+  const d = box(x,y,w,h,'card');
+  const v = document.createElement('div'); v.className='v'; v.textContent=value; v.style.fontSize=fs(22)+'px';
+  const t = document.createElement('div'); t.className='t'; t.textContent=title; t.style.fontSize=fs(10.5)+'px';
+  d.appendChild(v); d.appendChild(t);
+}
+function textbox(x,y,w,h,text){
+  const d = box(x,y,w,h,'tb'); d.textContent = text; d.style.fontSize = fs(11)+'px';
+}
+function nav(x,y,w,h){
+  const d = box(x,y,w,h,'nav');
+  d.style.padding = fs(6)+'px';
+  PAGES.forEach((p,i) => {
+    const b = document.createElement('button'); b.textContent = p.name;
+    b.style.fontSize = fs(15)+'px'; if (i === state.page) b.className = 'on';
+    b.onclick = () => { state.page = i; history.replaceState(null,'','#'+p.name.toLowerCase()); render(); };
+    d.appendChild(b);
+  });
+}
+
+// ---------- PAGE 1: Overview ----------
+function overview(){
+  // slicers
+  const sc = box(26,7,231,77,'slicer'); sc.style.padding = fs(6)+'px';
+  sc.innerHTML = '<label>Category</label>';
+  const sel = document.createElement('select');
+  sel.innerHTML = '<option value="">All</option>' + D.cats.map((c,i)=>`<option value="${i}">${pretty(c)}</option>`).join('');
+  sel.value = state.cat == null ? '' : state.cat;
+  sel.onchange = () => { state.cat = sel.value === '' ? null : +sel.value; state.app = null; state.sel[0] = null; render(); };
+  [sc.querySelector('label'), sel].forEach(e => e.style.fontSize = fs(12)+'px');
+  sc.appendChild(sel);
+
+  const sa = box(269,9,245,74,'slicer'); sa.style.padding = fs(6)+'px';
+  sa.innerHTML = '<label>App</label>';
+  const inp = document.createElement('input'); inp.setAttribute('list','applist'); inp.placeholder = 'All';
+  const appsInScope = state.cat == null ? D.apps.map((_,i)=>i) : uniqApps(R.filter(r=>r.c===state.cat));
+  const dl = document.createElement('datalist'); dl.id = 'applist';
+  dl.innerHTML = appsInScope.map(i => `<option value="${D.apps[i].replace(/"/g,'&quot;')}">`).join('');
+  inp.value = state.app == null ? '' : D.apps[state.app];
+  inp.onchange = () => { const i = D.apps.indexOf(inp.value); state.app = i < 0 ? null : i; state.sel[0] = null; render(); };
+  [sa.querySelector('label'), inp].forEach(e => e.style.fontSize = fs(12)+'px');
+  sa.appendChild(inp); sa.appendChild(dl);
+
+  // cards
+  const rc = rows('card');
+  card(510,76,147,53,'Total Apps', fmt(uniqApps(rc).length,1));
+  card(657,76,147,53,'Total Installs', fmt(sum(rc,r=>r.ins),1));
+  card(803,76,147,53,'Avg Size (MB)', fmt(avg(rc,r=>r.sz),1));
+  card(950,76,147,53,'Total Reviews', fmt(sum(rc,r=>r.rv),1));
+  card(1097,76,147,53,'Avg Rating', fmt(avg(rc,r=>r.rt),1));
+
+  // donut: count of App by Type
+  { const rs = rows('typeDonut'); const g = group(rs, r=>r.ty);
+    const data = D.types.map((t,i)=>({name:t, value:(g.get(i)||[]).length, itemStyle:{color:[NAVY,BLUE][i], opacity:dim('typeDonut','type',i)}}));
+    chartVis(73,113,212,185,'Count of App by Type',{
+      tooltip:Object.assign(tip(),{trigger:'item', formatter:p=>`Type: <b>${p.name}</b><br>Count of App: <b>${p.value.toLocaleString()}</b> (${p.percent}%)`}),
+      legend:{bottom:0, textStyle:{color:AXIS,fontSize:fs(10)}, itemWidth:fs(9), itemHeight:fs(9)},
+      series:[{type:'pie', radius:['48%','72%'], center:['50%','45%'], data,
+        label:{color:'#fff', fontSize:fs(10), formatter:p=>fmt(p.value,1)+' ('+p.percent.toFixed(1)+'%)'},
+        labelLine:{length:fs(6), length2:fs(6)}}]
+    }, p => toggle('typeDonut','type', D.types.indexOf(p.name)));
+  }
+
+  // donut: user sentiment share
+  { const rs = rows('sentDonut'); const cnt = [0,0,0];
+    for (const a of uniqApps(rs)){ const s = SE[a]; if (s){ cnt[0]+=s[0]; cnt[1]+=s[1]; cnt[2]+=s[2]; } }
+    const data = SENT.map((n,i)=>({name:n, value:cnt[i], itemStyle:{color:SENT_COL[i], opacity:dim('sentDonut','sent',i)}}));
+    chartVis(55,306,262,179,'User Sentiment Share',{
+      tooltip:Object.assign(tip(),{trigger:'item', formatter:p=>`Sentiment: <b>${p.name}</b><br>Sentiment Count: <b>${p.value.toLocaleString()}</b> (${p.percent}%)`}),
+      legend:{right:0, top:'middle', orient:'vertical', textStyle:{color:AXIS,fontSize:fs(10)}, itemWidth:fs(9), itemHeight:fs(9)},
+      series:[{type:'pie', radius:['45%','70%'], center:['38%','50%'], data,
+        label:{color:'#fff', fontSize:fs(9.5), formatter:p=>fmt(p.value,1)}, labelLine:{length:fs(5), length2:fs(5)}}]
+    }, p => toggle('sentDonut','sent', SENT.indexOf(p.name)));
+  }
+
+  // column: avg rating by type
+  { const rs = rows('typeCol'); const g = group(rs, r=>r.ty);
+    const vals = D.types.map((t,i)=>avg(g.get(i)||[], r=>r.rt));
+    chartVis(73,502,223,157,'Avg Rating by Type',{
+      tooltip:Object.assign(tip(),{trigger:'axis', axisPointer:{type:'shadow'}, formatter:p=>`Type: <b>${p[0].name}</b><br>Avg Rating: <b>${fmt(p[0].value,2)}</b>`}),
+      grid:grid(4,8,14,4),
+      xAxis:axisStyle({type:'category', data:D.types}),
+      yAxis:axisStyle({type:'value', min:0, splitNumber:3}),
+      series:[{type:'bar', barWidth:'45%', data:vals.map((v,i)=>({value:v==null?null:+v.toFixed(2), itemStyle:{color:[NAVY,BLUE][i], opacity:dim('typeCol','type',i)}})),
+        label:{show:true, position:'top', color:'#fff', fontSize:fs(10), formatter:p=>fmt(p.value,2)}}]
+    }, p => toggle('typeCol','type', p.dataIndex));
+  }
+
+  // column: audience install distribution
+  { const rs = rows('crCol'); const g = group(rs, r=>r.cr);
+    const items = D.crs.map((c,i)=>({i, name:c, v:sum(g.get(i)||[], r=>r.ins), rows:g.get(i)||[]})).filter(x=>x.rows.length).sort((a,b)=>b.v-a.v);
+    chartVis(376,170,421,238,'Audience Install Distribution',{
+      tooltip:Object.assign(tip(),{trigger:'axis', axisPointer:{type:'shadow'}, formatter:p=>{ const it = items[p[0].dataIndex];
+        return `Content Rating: <b>${it.name}</b><br>Total Installs: <b>${fmt(it.v)}</b><br>Avg Rating: <b>${fmt(avg(it.rows,r=>r.rt),2)}</b><br>Avg Size MB: <b>${fmt(avg(it.rows,r=>r.sz),2)}</b><br>App Count: <b>${uniqApps(it.rows).length.toLocaleString()}</b>`; }}),
+      grid:grid(6,10,16,4),
+      xAxis:axisStyle({type:'category', data:items.map(x=>x.name), axisLabel:{color:AXIS, fontSize:fs(9.5), interval:0}}),
+      yAxis:axisStyle({type:'value', axisLabel:{color:AXIS, fontSize:fs(10), formatter:fa}}),
+      series:[{type:'bar', barWidth:'55%', data:items.map(x=>({value:x.v, itemStyle:{color:BLUE, opacity:dim('crCol','cr',x.i)}}))}]
+    }, p => toggle('crCol','cr', items[p.dataIndex].i));
+  }
+
+  // scatter: category growth matrix
+  { const rs = rows('growth'); const series = D.types.map((t,ti)=>{
+      const g = group(rs.filter(r=>r.ty===ti), r=>r.c); const pts = [];
+      for (const [c, arr] of g){ pts.push({c, x:avg(arr,r=>r.ins), y:avg(arr,r=>r.rt), s:sum(arr,r=>r.ins), n:uniqApps(arr).length, sz:avg(arr,r=>r.sz), rv:avg(arr,r=>r.rv)}); }
+      return {t, ti, pts: pts.filter(p=>p.y!=null)};
+    });
+    const maxS = Math.max(1, ...series.flatMap(s=>s.pts.map(p=>p.s)));
+    chartVis(829,162,414,257,'Category Growth Matrix: Demand vs Quality',{
+      tooltip:Object.assign(tip(),{trigger:'item', formatter:p=>{ const d=p.data.d;
+        return `Category: <b>${pretty(D.cats[d.c])}</b><br>Type: <b>${p.seriesName}</b><br>Avg Installs: <b>${fmt(d.x)}</b><br>Avg Rating: <b>${fmt(d.y,2)}</b><br>Total Installs: <b>${fmt(d.s)}</b><br>Apps Count: <b>${d.n}</b><br>Avg Size MB: <b>${fmt(d.sz,2)}</b><br>Avg Reviews: <b>${fmt(d.rv)}</b>`; }}),
+      legend:{top:0, right:fs(6), textStyle:{color:AXIS,fontSize:fs(10)}, itemWidth:fs(9), itemHeight:fs(9)},
+      grid:grid(30,14,26,18),
+      xAxis:axisStyle({type:'value', name:'Avg Installs', nameLocation:'middle', nameGap:fs(20), axisLabel:{color:AXIS,fontSize:fs(9.5),formatter:fa}}),
+      yAxis:axisStyle({type:'value', name:'Avg Rating', nameLocation:'middle', nameGap:fs(22), scale:true}),
+      series:series.map(s=>({name:s.t, type:'scatter', itemStyle:{color:[BLUE,CREAM][s.ti], borderColor:'rgba(0,0,0,.35)'},
+        data:s.pts.map(p=>({value:[p.x,p.y], d:p, symbolSize:fs(5+22*Math.sqrt(p.s/maxS)), itemStyle:{opacity:dim('growth','cat',p.c)*0.9}}))}))
+    }, p => toggle('growth','cat', p.data.d.c));
+  }
+
+  // line: impact of app size on rating (sorted by avg rating desc, as in the report)
+  { const rs = rows('sizeLine'); const g = group(rs, r=>r.bin);
+    const items = [...g.entries()].map(([b,arr])=>({b, y:avg(arr,r=>r.rt), ins:avg(arr,r=>r.ins), rv:arr.filter(r=>r.rv!=null).length, n:arr.length})).filter(x=>x.y!=null).sort((a,b)=>b.y-a.y);
+    chartVis(392,458,841,216,'Impact of App Size on Average Rating',{
+      tooltip:Object.assign(tip(),{trigger:'axis', formatter:p=>{ const it=items[p[0].dataIndex];
+        return `Size_MB_Bin: <b>${binLabel(it.b)}</b><br>Avg Rating: <b>${fmt(it.y,2)}</b><br>Avg Installs: <b>${fmt(it.ins)}</b><br>Count of Reviews: <b>${it.rv.toLocaleString()}</b><br>Count of Size_MB: <b>${it.n.toLocaleString()}</b>`; }}),
+      grid:grid(8,34,16,6),
+      xAxis:axisStyle({type:'category', boundaryGap:false, data:items.map(x=>binLabel(x.b))}),
+      yAxis:axisStyle({type:'value', scale:true, splitNumber:4}),
+      series:[{type:'line', smooth:false, symbol:'circle', symbolSize:fs(7), lineStyle:{color:BLUE, width:fs(2.5)},
+        itemStyle:{color:BLUE}, areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(107,173,236,.30)'},{offset:1,color:'rgba(107,173,236,0)'}])},
+        label:{show:true, position:'top', color:'#fff', fontSize:fs(9.5), formatter:p=>fmt(p.value,2)},
+        data:items.map(x=>+x.y.toFixed(3))}]
+    }, p => toggle('sizeLine','bin', items[p.dataIndex].b));
+  }
+  nav(782,7,491,49);
+}
+
+// ---------- PAGE 2: Segments ----------
+function segments(){
+  // bar: categories by installs
+  { const rs = rows('catBar'); const g = group(rs, r=>r.c);
+    const items = [...g.entries()].map(([c,arr])=>({c, v:sum(arr,r=>r.ins)})).sort((a,b)=>a.v-b.v);
+    chartVis(24,22,326,667,'Categories by Installs',{
+      tooltip:Object.assign(tip(),{trigger:'axis', axisPointer:{type:'shadow'}, formatter:p=>`Category: <b>${p[0].name}</b><br>Total Installs: <b>${fmt(p[0].value)}</b>`}),
+      grid:grid(4,26,6,4),
+      xAxis:axisStyle({type:'value', axisLabel:{show:false}, splitLine:{show:false}}),
+      yAxis:axisStyle({type:'category', data:items.map(x=>pretty(D.cats[x.c])), axisLabel:{color:AXIS, fontSize:fs(9), interval:0}}),
+      series:[{type:'bar', barWidth:'62%', data:items.map(x=>({value:x.v, itemStyle:{color:BLUE, opacity:dim('catBar','cat',x.c)}})),
+        label:{show:true, position:'right', color:'#fff', fontSize:fs(8.5), formatter:p=>fmt(p.value,1)}}]
+    }, p => toggle('catBar','cat', items[p.dataIndex].c));
+  }
+
+  // column: top 10 apps by installs
+  { const rs = rows('appCol'); const g = group(rs, r=>r.a);
+    const items = [...g.entries()].map(([a,arr])=>({a, v:sum(arr,r=>r.ins)})).sort((a,b)=>b.v-a.v || D.apps[a.a].localeCompare(D.apps[b.a])).slice(0,10);
+    chartVis(388,82,867,277,'Top 10 Apps by Total Installs',{
+      tooltip:Object.assign(tip(),{trigger:'axis', axisPointer:{type:'shadow'}, formatter:p=>`App: <b>${p[0].name}</b><br>Total Installs: <b>${fmt(p[0].value)}</b>`}),
+      grid:grid(6,10,18,4),
+      xAxis:axisStyle({type:'category', data:items.map(x=>D.apps[x.a]), axisLabel:{color:AXIS, fontSize:fs(9), interval:0, width:fs(78), overflow:'truncate'}}),
+      yAxis:axisStyle({type:'value', axisLabel:{color:AXIS,fontSize:fs(10),formatter:fa}}),
+      series:[{type:'bar', barWidth:'55%', data:items.map(x=>({value:x.v, itemStyle:{color:BLUE, opacity:dim('appCol','app',x.a)}})),
+        label:{show:true, position:'top', color:'#fff', fontSize:fs(9), formatter:p=>fmt(p.value,1)}}]
+    }, p => toggle('appCol','app', items[p.dataIndex].a));
+  }
+
+  // matrix: category x content rating
+  { const rs = rows('matrix'); const d = box(388,400,857,273,'matrix'); d.style.fontSize = fs(11)+'px';
+    const crs = D.crs.map((c,i)=>i).filter(i=>rs.some(r=>r.cr===i));
+    const g = group(rs, r=>r.c);
+    const cats = [...g.keys()].sort((a,b)=>D.cats[a].localeCompare(D.cats[b]));
+    const cell = v => v ? fmt(v,2) : '';
+    let h = '<table><thead><tr><th>Category</th>' + crs.map(i=>`<th>${D.crs[i]}</th>`).join('') + '<th>Total</th></tr></thead><tbody>';
+    for (const c of cats){ const arr = g.get(c);
+      h += `<tr><td>${pretty(D.cats[c])}</td>` + crs.map(i=>`<td>${cell(sum(arr.filter(r=>r.cr===i),r=>r.ins))}</td>`).join('') + `<td>${cell(sum(arr,r=>r.ins))}</td></tr>`; }
+    h += '</tbody><tfoot><tr><td>Total</td>' + crs.map(i=>`<td>${cell(sum(rs.filter(r=>r.cr===i),r=>r.ins))}</td>`).join('') + `<td>${cell(sum(rs,r=>r.ins))}</td></tr></tfoot></table>`;
+    d.innerHTML = h;
+  }
+  nav(782,7,491,49);
+}
+
+// ---------- PAGE 3: Behavior ----------
+function behavior(){
+  // combo: updates vs installs & rating
+  { const rs = rows('yrCombo'); const g = group(rs, r=>r.yr);
+    const items = [...g.entries()].map(([y,arr])=>({y, ins:avg(arr,r=>r.ins), rt:avg(arr,r=>r.rt), sz:avg(arr,r=>r.sz), rv:sum(arr,r=>r.rv)})).sort((a,b)=>b.ins-a.ins);
+    chartVis(63,14,531,314,'Impact of Updates on Installs & Ratings',{
+      tooltip:Object.assign(tip(),{trigger:'axis', axisPointer:{type:'shadow'}, formatter:p=>{ const it=items[p[0].dataIndex];
+        return `Update Year: <b>${it.y}</b><br>Avg Installs: <b>${fmt(it.ins)}</b><br>Avg Rating: <b>${fmt(it.rt,2)}</b><br>Avg Size MB: <b>${fmt(it.sz,2)}</b><br>Total Reviews: <b>${fmt(it.rv)}</b>`; }}),
+      legend:{top:0, right:fs(6), textStyle:{color:AXIS,fontSize:fs(10)}, itemWidth:fs(10), itemHeight:fs(8)},
+      grid:grid(6,6,26,4),
+      xAxis:axisStyle({type:'category', data:items.map(x=>String(x.y))}),
+      yAxis:[axisStyle({type:'value', axisLabel:{color:AXIS,fontSize:fs(10),formatter:fa}}),
+             axisStyle({type:'value', scale:true, splitLine:{show:false}})],
+      series:[{name:'Avg Installs', type:'bar', barWidth:'55%', itemStyle:{color:'#118DFF'},
+               data:items.map(x=>({value:x.ins, itemStyle:{opacity:dim('yrCombo','yr',x.y)}}))},
+              {name:'Avg Rating', type:'line', yAxisIndex:1, symbol:'circle', symbolSize:fs(6), lineStyle:{width:fs(2.5)}, itemStyle:{color:'#E66C37'},
+               data:items.map(x=>x.rt==null?null:+x.rt.toFixed(3))}]
+    }, p => toggle('yrCombo','yr', items[p.dataIndex].y));
+  }
+
+  // per-category review aggregates (through the app dimension)
+  function catReviewAgg(rs){
+    const m = new Map();
+    const seen = new Set();
+    for (const r of rs){ const key = r.a+'|'+r.c; if (seen.has(key)) continue; seen.add(key);
+      const s = SE[r.a]; if (!s) continue;
+      if (!m.has(r.c)) m.set(r.c, {pol:0, sub:0, n:0});
+      const o = m.get(r.c); o.pol += s[3]; o.sub += s[4]; o.n += s[5]; }
+    return m;
+  }
+
+  // scatter: emotional intensity across 10 most reviewed categories
+  { const rs = rows('emo'); const byCat = group(rs, r=>r.c); const agg = catReviewAgg(rs);
+    const top = [...byCat.entries()].map(([c,arr])=>({c, rv:sum(arr,r=>r.rv), cnt:arr.filter(r=>r.rv!=null).length, arr}))
+      .sort((a,b)=>b.rv-a.rv).slice(0,10).filter(x=>agg.has(x.c) && agg.get(x.c).n);
+    const maxC = Math.max(1, ...top.map(x=>x.cnt));
+    chartVis(711,82,493,286,'Emotional Intensity Across 10 Most Reviewed Categories',{
+      tooltip:Object.assign(tip(),{trigger:'item', formatter:p=>{ const x=p.data.d, a=agg.get(x.c);
+        return `Category: <b>${pretty(D.cats[x.c])}</b><br>Avg Subjectivity: <b>${(a.sub/a.n).toFixed(3)}</b><br>Avg Polarity: <b>${(a.pol/a.n).toFixed(3)}</b><br>Count of Reviews: <b>${x.cnt.toLocaleString()}</b><br>Avg Installs: <b>${fmt(avg(x.arr,r=>r.ins))}</b><br>Avg Reviews: <b>${fmt(avg(x.arr,r=>r.rv))}</b><br>Avg Rating: <b>${fmt(avg(x.arr,r=>r.rt),2)}</b>`; }}),
+      grid:grid(32,14,8,18),
+      xAxis:axisStyle({type:'value', name:'Avg Subjectivity', nameLocation:'middle', nameGap:fs(20), scale:true}),
+      yAxis:axisStyle({type:'value', name:'Avg Polarity', nameLocation:'middle', nameGap:fs(28), scale:true}),
+      series:top.map((x,i)=>({name:pretty(D.cats[x.c]), type:'scatter', itemStyle:{color:THEME[i%THEME.length], opacity:dim('emo','cat',x.c)*0.9},
+        data:[{value:[agg.get(x.c).sub/agg.get(x.c).n, agg.get(x.c).pol/agg.get(x.c).n], d:x, symbolSize:fs(8+22*Math.sqrt(x.cnt/maxC))}]}))
+    }, p => toggle('emo','cat', p.data.d.c));
+    textbox(776,106,121,29,'Negative Emotion');
+    textbox(1030,106,110,28,'Positive Emotion');
+    textbox(780,291,117,31,'Negative Factual');
+    textbox(1030,291,113,30,'Positive Factual');
+  }
+
+  // stacked bar: user sentiment by category
+  { const rs = rows('sentBar'); const byCat = group(rs, r=>r.c);
+    const items = [...byCat.entries()].map(([c,arr])=>({c, v:SENT.map((_,si)=>arr.filter(r=>SE[r.a] && SE[r.a][si]>0).length)}))
+      .filter(x=>x.v[0]+x.v[1]+x.v[2]>0).sort((a,b)=>(a.v[0]+a.v[1]+a.v[2])-(b.v[0]+b.v[1]+b.v[2]));
+    chartVis(63,369,528,343,'User Sentiment by Category',{
+      tooltip:Object.assign(tip(),{trigger:'axis', axisPointer:{type:'shadow'}}),
+      legend:{top:0, right:fs(6), textStyle:{color:AXIS,fontSize:fs(10)}, itemWidth:fs(9), itemHeight:fs(9)},
+      grid:grid(4,18,24,4),
+      dataZoom:[{type:'inside', yAxisIndex:0, startValue:Math.max(0,items.length-14), endValue:items.length-1, zoomLock:true, zoomOnMouseWheel:false, moveOnMouseWheel:true},
+                {type:'slider', yAxisIndex:0, startValue:Math.max(0,items.length-14), endValue:items.length-1, zoomLock:true, width:fs(6), right:fs(4), top:fs(30), bottom:fs(10), showDetail:false, brushSelect:false, handleSize:0, fillerColor:'rgba(107,173,236,.45)', borderColor:'transparent', backgroundColor:'rgba(255,255,255,.05)', dataBackground:{lineStyle:{opacity:0},areaStyle:{opacity:0}}, selectedDataBackground:{lineStyle:{opacity:0},areaStyle:{opacity:0}}, moveHandleSize:0}],
+      xAxis:axisStyle({type:'value'}),
+      yAxis:axisStyle({type:'category', data:items.map(x=>pretty(D.cats[x.c])), axisLabel:{color:AXIS, fontSize:fs(9.5), interval:0}}),
+      series:SENT.map((n,si)=>({name:n, type:'bar', stack:'s', barWidth:'62%', itemStyle:{color:SENT_COL[si]},
+        data:items.map(x=>({value:x.v[si], itemStyle:{opacity:Math.min(dim('sentBar','cat',x.c), dim('sentBar','sent',si) )}}))}))
+    }, p => toggle('sentBar','cat', items[p.dataIndex].c));
+  }
+
+  // scatter: subjectivity vs polarity by category (sums)
+  { const rs = rows('subPol'); const agg = catReviewAgg(rs);
+    const pts = [...agg.entries()].filter(([,o])=>o.n).map(([c,o])=>({c, ...o}));
+    const maxN = Math.max(1, ...pts.map(p=>p.n));
+    chartVis(712,391,509,307,'Subjectivity vs Polarity by Category',{
+      tooltip:Object.assign(tip(),{trigger:'item', formatter:p=>{ const x=p.data.d;
+        return `Category: <b>${pretty(D.cats[x.c])}</b><br>Sum of Sentiment_Subjectivity: <b>${fmt(x.sub,2)}</b><br>Sum of Sentiment_Polarity: <b>${fmt(x.pol,2)}</b><br>Count of Translated_Review: <b>${x.n.toLocaleString()}</b>`; }}),
+      grid:grid(32,14,8,18),
+      xAxis:axisStyle({type:'value', name:'Sum of Sentiment_Subjectivity', nameLocation:'middle', nameGap:fs(20), axisLabel:{color:AXIS,fontSize:fs(9.5),formatter:fa}}),
+      yAxis:axisStyle({type:'value', name:'Sum of Sentiment_Polarity', nameLocation:'middle', nameGap:fs(28), axisLabel:{color:AXIS,fontSize:fs(9.5),formatter:fa}}),
+      series:pts.map((x,i)=>({name:pretty(D.cats[x.c]), type:'scatter', itemStyle:{color:THEME[i%THEME.length], opacity:dim('subPol','cat',x.c)*0.9},
+        data:[{value:[x.sub,x.pol], d:x, symbolSize:fs(6+22*Math.sqrt(x.n/maxN))}]}))
+    }, p => toggle('subPol','cat', p.data.d.c));
+  }
+  nav(776,7,491,49);
+}
+
+// ---------- render ----------
+function render(){
+  charts.forEach(c => c.dispose()); charts = [];
+  page.innerHTML = '';
+  S = Math.min(window.innerWidth / W, window.innerHeight / H);
+  page.style.width = W*S+'px'; page.style.height = H*S+'px';
+  const p = PAGES[state.page];
+  page.style.backgroundImage = `url(${p.bg})`;
+  page.style.backgroundSize = (1680*S)+'px '+(1120*S)+'px';
+  page.style.backgroundPosition = (-200*S)+'px '+(-200*S)+'px';
+  [overview, segments, behavior][state.page]();
+}
+let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(render, 120); });
+render();
+})();
+</script>
+</body>
+</html>
