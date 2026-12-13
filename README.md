@@ -1,6 +1,7 @@
-# Google Play Store App EDA
+# Product Growth Dynamics
+### What drives install growth on the Google Play Store?
 
-This repository contains an in-depth Exploratory Data Analysis (EDA) of the Google Play Store apps dataset, integrating user reviews and app metadata to uncover actionable business insights. The primary objective is to identify key factors that drive app success on the Play Store platform.
+This project models the drivers of product adoption, engagement and monetisation in a competitive digital marketplace. Combining Google Play Store listing data with user reviews, it examines how pricing, category positioning, ratings and customer sentiment shape install growth, and translates these patterns into actionable recommendations for product and growth strategy.
 
 ## Table of Contents
 
