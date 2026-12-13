@@ -1,6 +1,8 @@
 # Product Growth Dynamics
 ### What drives install growth on the Google Play Store?
 
+**[▶ Open the interactive dashboard](https://product-growth-dynamics.netlify.app)**
+
 This project models the drivers of product adoption, engagement and monetisation in a competitive digital marketplace. Combining Google Play Store listing data with user reviews, it examines how pricing, category positioning, ratings and customer sentiment shape install growth, and translates these patterns into actionable recommendations for product and growth strategy.
 
 ## Table of Contents
@@ -75,6 +77,7 @@ This analysis provides a roadmap for building successful Play Store apps. Develo
 
 An interactive Power BI dashboard built on the same datasets turns the analysis into a self-service view of category performance, pricing, ratings and user sentiment.
 
+- Live view: [product-growth-dynamics.netlify.app](https://product-growth-dynamics.netlify.app)
 - File: [`powerbi-dashboard/Product Growth Dynamics Dashboard.pbix`](powerbi-dashboard/)
 - Open it with [Power BI Desktop](https://www.microsoft.com/power-bi/desktop) (free).
 
