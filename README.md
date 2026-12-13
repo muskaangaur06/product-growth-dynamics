@@ -13,6 +13,7 @@ This project models the drivers of product adoption, engagement and monetisation
 - [Data Analysis](#data-analysis)
 - [Key Insights](#key-insights)
 - [Conclusion](#conclusion)
+- [Power BI Dashboard](#power-bi-dashboard)
 - [Technologies Used](#technologies-used)
 - [Author](#author)
 
@@ -70,6 +71,13 @@ A total of 21 visualizations were created to analyze:
 
 This analysis provides a roadmap for building successful Play Store apps. Developers should focus on optimizing app size, maintaining regular updates, monitoring sentiment feedback, and selecting the right category based on demand. While free apps dominate, niche paid apps can perform exceptionally well when they deliver clear value.
 
+## Power BI Dashboard
+
+An interactive Power BI dashboard built on the same datasets turns the analysis into a self-service view of category performance, pricing, ratings and user sentiment.
+
+- File: [`powerbi-dashboard/Product Growth Dynamics Dashboard.pbix`](powerbi-dashboard/)
+- Open it with [Power BI Desktop](https://www.microsoft.com/power-bi/desktop) (free).
+
 ## Technologies Used
 
 - Python
@@ -77,6 +85,7 @@ This analysis provides a roadmap for building successful Play Store apps. Develo
 - NumPy
 - Matplotlib
 - Seaborn
+- Power BI (Power Query, DAX)
 
 ## Author
 
